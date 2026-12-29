@@ -22,6 +22,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Use the same signing key every build
+        run: |
+          mkdir -p ~/.android
+          echo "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" | base64 -d > ~/.android/debug.keystore
+
       - name: Prepare web assets
         run: |
           mkdir -p www
@@ -31,8 +36,8 @@ jobs:
       - name: Init Capacitor Android
         run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init "Paragon School" "com.paragon.schoolv3" --web-dir www
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6
+          npx cap init "Paragon School" "com.paragon.schoolv4" --web-dir www
           npx cap add android
 
       - name: Configure Camera permissions and WebView grant
@@ -54,7 +59,7 @@ jobs:
           matches = list(Path("android/app/src/main").rglob("MainActivity.java"))
           if matches:
               main_java = matches[0]
-              java_code = """package com.paragon.schoolv3;
+              java_code = """package com.paragon.schoolv4;
 
           import android.Manifest;
           import android.content.pm.PackageManager;
@@ -98,5 +103,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: paragon-school-v3-apk
+          name: paragon-school-v4-apk
           path: android/app/build/outputs/apk/debug/*.apk
