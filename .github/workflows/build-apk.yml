@@ -52,6 +52,11 @@ jobs:
               '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
               '    <application'
           )
+          if "WRITE_EXTERNAL_STORAGE" not in text:
+              perm_block = (
+                  '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n'
+                  '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n'
+              ) + perm_block.replace('<application', '<application android:requestLegacyExternalStorage="true"')
           if "android.permission.CAMERA" not in text and "<application" in text:
               text = text.replace("<application", perm_block, 1)
               manifest.write_text(text, encoding="utf-8")
@@ -91,6 +96,35 @@ jobs:
           }
           """
               main_java.write_text(java_code, encoding="utf-8")
+          PY
+
+      - name: App icon from logo.png
+        run: |
+          pip install pillow
+          python3 - << 'PY'
+          from pathlib import Path
+          from PIL import Image
+
+          if Path("logo.png").exists():
+              logo = Image.open("logo.png").convert("RGBA")
+
+              def icon(size, scale, bg):
+                  img = logo.copy()
+                  box = int(size * scale)
+                  ratio = box / max(img.size)
+                  img = img.resize((max(1, int(img.width * ratio)), max(1, int(img.height * ratio))), Image.LANCZOS)
+                  out = Image.new("RGBA", (size, size), bg)
+                  out.alpha_composite(img, ((size - img.width) // 2, (size - img.height) // 2))
+                  return out
+
+              res = Path("android/app/src/main/res")
+              sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+              for name, px in sizes.items():
+                  folder = res / ("mipmap-" + name)
+                  folder.mkdir(parents=True, exist_ok=True)
+                  icon(px, 0.85, "white").save(folder / "ic_launcher.png")
+                  icon(px, 0.75, "white").save(folder / "ic_launcher_round.png")
+                  icon(px * 9 // 4, 0.6, (0, 0, 0, 0)).save(folder / "ic_launcher_foreground.png")
           PY
 
       - name: Sync & Build Debug APK
