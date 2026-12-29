@@ -11,33 +11,82 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      # Apne Android wrapper project mein yeh 2 cheezein laazmi hon:
-      # 1) AndroidManifest.xml: <uses-permission android:name="android.permission.CAMERA" />
-      # 2) MainActivity / WebChromeClient:
-      #    onPermissionRequest(PermissionRequest req) -> req.grant(req.getResources())
-      #    aur runtime ActivityCompat.requestPermissions(..., CAMERA)
-
-      - name: Build Debug APK
+      - name: Prepare web assets
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            echo "Android project folder missing: add Capacitor or Android wrapper files."
-            exit 1
+          mkdir -p www
+          cp index.html www/index.html
+          if [ -f "logo.png" ]; then cp logo.png www/logo.png; fi
+
+      - name: Init Capacitor Android
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap init "Paragon School" "com.paragon.schoolv3" --web-dir www
+          npx cap add android
+
+      - name: Configure Camera permissions and WebView grant
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
+            sed -i 's/<application/<uses-permission android:name="android.permission.CAMERA" \/>\n    <uses-feature android:name="android.hardware.camera" android:required="false" \/>\n    <application/' "$MANIFEST"
           fi
+
+          MAIN_JAVA=$(find android/app/src/main -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN_JAVA" ]; then
+            cat << 'EOF' > "$MAIN_JAVA"
+package com.paragon.schoolv3;
+
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.webkit.PermissionRequest;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
+
+public class MainActivity extends BridgeActivity {
+  @Override
+  public void onCreate(Bundle savedInstanceState) {
+    super.onCreate(savedInstanceState);
+
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+      ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, 1001);
+    }
+
+    if (this.bridge != null && this.bridge.getWebView() != null) {
+      this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
+        @Override
+        public void onPermissionRequest(final PermissionRequest request) {
+          runOnUiThread(() -> request.grant(request.getResources()));
+        }
+      });
+    }
+  }
+}
+EOF
+          fi
+
+      - name: Sync & Build Debug APK
+        run: |
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: paragon-school-v3-apk
-          path: "**/*.apk"
+          path: android/app/build/outputs/apk/debug/*.apk
