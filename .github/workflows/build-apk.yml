@@ -67,15 +67,27 @@ jobs:
               java_code = """package com.paragon.schoolv4;
 
           import android.Manifest;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.content.pm.PackageManager;
+          import android.net.Uri;
           import android.os.Bundle;
+          import android.provider.DocumentsContract;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
           import android.webkit.PermissionRequest;
+          import android.webkit.WebView;
           import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
           import com.getcapacitor.BridgeActivity;
           import com.getcapacitor.BridgeWebChromeClient;
+          import java.io.OutputStream;
+          import org.json.JSONObject;
 
           public class MainActivity extends BridgeActivity {
+            private static final int PICK_FOLDER = 4711;
+
             @Override
             public void onCreate(Bundle savedInstanceState) {
               super.onCreate(savedInstanceState);
@@ -85,10 +97,118 @@ jobs:
               }
 
               if (this.bridge != null && this.bridge.getWebView() != null) {
-                this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
+                WebView web = this.bridge.getWebView();
+                web.setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
                   @Override
                   public void onPermissionRequest(final PermissionRequest request) {
                     runOnUiThread(() -> request.grant(request.getResources()));
+                  }
+                });
+                web.addJavascriptInterface(new FolderSaver(), "PPSFolder");
+                web.reload();
+              }
+            }
+
+            private SharedPreferences prefs() {
+              return getSharedPreferences("pps_folder", MODE_PRIVATE);
+            }
+
+            private String folderName() {
+              String saved = prefs().getString("tree", "");
+              if (saved.isEmpty()) return "";
+              return DocumentsContract.getTreeDocumentId(Uri.parse(saved)).replace("primary:", "Phone storage/");
+            }
+
+            private void tellPage(String name) {
+              bridge.getWebView().evaluateJavascript("window.ppsFolderPicked && window.ppsFolderPicked(" + JSONObject.quote(name) + ")", null);
+            }
+
+            @Override
+            public void onActivityResult(int requestCode, int resultCode, Intent data) {
+              super.onActivityResult(requestCode, resultCode, data);
+              if (requestCode != PICK_FOLDER) return;
+              if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+                tellPage("");
+                return;
+              }
+              Uri tree = data.getData();
+              getContentResolver().takePersistableUriPermission(tree,
+                  Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+              prefs().edit().putString("tree", tree.toString()).apply();
+              tellPage(folderName());
+            }
+
+            public class FolderSaver {
+              private OutputStream out;
+              private Uri file;
+              private String type = "*/*";
+
+              @JavascriptInterface
+              public String folder() {
+                return folderName();
+              }
+
+              @JavascriptInterface
+              public void pick() {
+                runOnUiThread(() -> {
+                  try {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
+                  } catch (Exception e) {
+                    tellPage("");
+                  }
+                });
+              }
+
+              @JavascriptInterface
+              public String begin(String name, String mime) {
+                try {
+                  Uri tree = Uri.parse(prefs().getString("tree", ""));
+                  Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+                  type = mime;
+                  file = DocumentsContract.createDocument(getContentResolver(), parent, mime, name);
+                  out = getContentResolver().openOutputStream(file);
+                  return "";
+                } catch (Exception e) {
+                  prefs().edit().remove("tree").apply();
+                  return "Folder mein file nahi ban saki. Dobara folder chunein. " + e.getMessage();
+                }
+              }
+
+              @JavascriptInterface
+              public String write(String base64) {
+                try {
+                  out.write(Base64.decode(base64, Base64.DEFAULT));
+                  return "";
+                } catch (Exception e) {
+                  return "File likhi nahi ja saki. " + e.getMessage();
+                }
+              }
+
+              @JavascriptInterface
+              public String end() {
+                try {
+                  out.close();
+                  return "";
+                } catch (Exception e) {
+                  return "File band nahi ho saki. " + e.getMessage();
+                }
+              }
+
+              @JavascriptInterface
+              public void show(boolean share) {
+                runOnUiThread(() -> {
+                  try {
+                    Intent intent = new Intent(share ? Intent.ACTION_SEND : Intent.ACTION_VIEW);
+                    if (share) {
+                      intent.setType(type);
+                      intent.putExtra(Intent.EXTRA_STREAM, file);
+                    } else {
+                      intent.setDataAndType(file, type);
+                    }
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(intent, share ? "Share" : "Open"));
+                  } catch (Exception e) {
+                    android.widget.Toast.makeText(MainActivity.this, "Is file ko kholne wali app nahi mili", android.widget.Toast.LENGTH_LONG).show();
                   }
                 });
               }
