@@ -37,46 +37,56 @@ jobs:
 
       - name: Configure Camera permissions and WebView grant
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
-            sed -i 's/<application/<uses-permission android:name="android.permission.CAMERA" \/>\n    <uses-feature android:name="android.hardware.camera" android:required="false" \/>\n    <application/' "$MANIFEST"
-          fi
+          python3 - << 'PY'
+          from pathlib import Path
 
-          MAIN_JAVA=$(find android/app/src/main -name "MainActivity.java" | head -n 1)
-          if [ -n "$MAIN_JAVA" ]; then
-            cat << 'EOF' > "$MAIN_JAVA"
-package com.paragon.schoolv3;
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text(encoding="utf-8")
+          perm_block = (
+              '    <uses-permission android:name="android.permission.CAMERA" />\n'
+              '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
+              '    <application'
+          )
+          if "android.permission.CAMERA" not in text and "<application" in text:
+              text = text.replace("<application", perm_block, 1)
+              manifest.write_text(text, encoding="utf-8")
 
-import android.Manifest;
-import android.content.pm.PackageManager;
-import android.os.Bundle;
-import android.webkit.PermissionRequest;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
-import com.getcapacitor.BridgeActivity;
-import com.getcapacitor.BridgeWebChromeClient;
+          matches = list(Path("android/app/src/main").rglob("MainActivity.java"))
+          if matches:
+              main_java = matches[0]
+              java_code = """package com.paragon.schoolv3;
 
-public class MainActivity extends BridgeActivity {
-  @Override
-  public void onCreate(Bundle savedInstanceState) {
-    super.onCreate(savedInstanceState);
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Bundle;
+          import android.webkit.PermissionRequest;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebChromeClient;
 
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-      ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, 1001);
-    }
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
 
-    if (this.bridge != null && this.bridge.getWebView() != null) {
-      this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
-        @Override
-        public void onPermissionRequest(final PermissionRequest request) {
-          runOnUiThread(() -> request.grant(request.getResources()));
-        }
-      });
-    }
-  }
-}
-EOF
-          fi
+              if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, 1001);
+              }
+
+              if (this.bridge != null && this.bridge.getWebView() != null) {
+                this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
+                  @Override
+                  public void onPermissionRequest(final PermissionRequest request) {
+                    runOnUiThread(() -> request.grant(request.getResources()));
+                  }
+                });
+              }
+            }
+          }
+          """
+              main_java.write_text(java_code, encoding="utf-8")
+          PY
 
       - name: Sync & Build Debug APK
         run: |
